@@ -21,11 +21,14 @@ class DataSourceConfig(BaseSettings):
 
 class LLMConfig(BaseSettings):
     provider: str = "minimax"
-    api_key: str = ""
+    api_key: str = Field(default="")
     base_url: str = "https://api.minimax.chat/v1"
     model: str = "abab6.5s-chat"
     temperature: float = 0.7
     max_tokens: int = 2000
+    
+    class Config:
+        env_prefix = "LLM_"
 
 
 class AgentConfig(BaseSettings):
@@ -113,6 +116,17 @@ def load_config(config_path: Optional[str] = None) -> Settings:
     if Path(config_path).exists():
         with open(config_path, "r", encoding="utf-8") as f:
             config_dict = yaml.safe_load(f) or {}
+    
+    # Load from environment variables (higher priority)
+    if os.getenv("LLM_API_KEY"):
+        if "llm" not in config_dict:
+            config_dict["llm"] = {}
+        config_dict["llm"]["api_key"] = os.getenv("LLM_API_KEY")
+    
+    if os.getenv("TUSHARE_TOKEN"):
+        if "data" not in config_dict:
+            config_dict["data"] = {}
+        config_dict["data"]["tushare_token"] = os.getenv("TUSHARE_TOKEN")
     
     return Settings(**config_dict)
 

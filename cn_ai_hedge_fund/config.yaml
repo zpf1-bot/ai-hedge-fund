@@ -17,7 +17,7 @@ data:
 
 llm:
   provider: "minimax"
-  api_key: "${LLM_API_KEY}"
+  api_key: ""
   base_url: "https://api.minimax.chat/v1"
   model: "abab6.5s-chat"
   temperature: 0.7

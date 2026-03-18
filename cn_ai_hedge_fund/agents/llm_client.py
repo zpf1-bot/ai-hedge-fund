@@ -1,6 +1,7 @@
-"""LLM Client"""
+"""LLM Client - 支持 MiniMax Anthropic 兼容接口"""
 
 import json
+import os
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -23,7 +24,7 @@ class LLMClient:
         max_tokens: int = 2000,
     ):
         self.provider = provider or settings.llm.provider
-        self.api_key = api_key or settings.llm.api_key
+        self.api_key = api_key or settings.llm.api_key or os.getenv("LLM_API_KEY", "")
         self.base_url = base_url or settings.llm.base_url
         self.model = model or settings.llm.model
         self.temperature = temperature
@@ -44,7 +45,7 @@ class LLMClient:
         """Send chat completion request"""
         
         if self.provider == "minimax":
-            return await self._chat_minimax(messages, temperature, max_tokens)
+            return await self._chat_minimax_anthropic(messages, temperature, max_tokens)
         elif self.provider == "qwen":
             return await self._chat_qwen(messages, temperature, max_tokens)
         elif self.provider == "openai":
@@ -52,35 +53,61 @@ class LLMClient:
         else:
             raise APIError(f"Unknown provider: {self.provider}")
     
-    async def _chat_minimax(
+    async def _chat_minimax_anthropic(
         self,
         messages: List[Dict[str, str]],
         temperature: float = None,
         max_tokens: int = None,
     ) -> str:
-        """Chat with MiniMax"""
-        url = f"{self.base_url}/text/chatcompletion_v2"
+        """Chat with MiniMax using Anthropic compatible API"""
+        
+        url = "https://api.minimaxi.com/anthropic/v1/messages"
         
         headers = {
             "Authorization": f"Bearer {self.api_key}",
+            "anthropic-version": "2023-06-01",
             "Content-Type": "application/json",
         }
         
+        system_message = ""
+        filtered_messages = []
+        
+        for msg in messages:
+            if msg.get("role") == "system":
+                system_message = msg.get("content", "")
+            else:
+                filtered_messages.append({
+                    "role": msg["role"],
+                    "content": [{"type": "text", "text": msg["content"]}]
+                })
+        
+        if not filtered_messages:
+            filtered_messages = [{"role": "user", "content": [{"type": "text", "text": "Hello"}]}]
+        
         payload = {
-            "model": self.model,
-            "messages": messages,
-            "temperature": temperature or self.temperature,
+            "model": "MiniMax-M2.5",
             "max_tokens": max_tokens or self.max_tokens,
+            "temperature": temperature or self.temperature,
+            "system": system_message,
+            "messages": filtered_messages,
         }
         
         try:
             response = await self.client.post(url, headers=headers, json=payload)
+            
+            if response.status_code != 200:
+                logger.error(f"MiniMax API error: {response.status_code} - {response.text}")
+                raise APIError(f"API error: {response.status_code}", "minimax")
+            
             data = response.json()
             
-            if "choices" in data and len(data["choices"]) > 0:
-                return data["choices"][0]["message"]["content"]
-            elif "error" in data:
-                raise APIError(data["error"]["message"], "minimax")
+            if "content" in data:
+                for block in data["content"]:
+                    if block.get("type") == "text":
+                        return block.get("text", "")
+                    elif block.get("type") == "thinking":
+                        thinking = block.get("thinking", "")
+                        logger.debug(f"MiniMax thinking: {thinking[:200]}...")
             
             return ""
         
